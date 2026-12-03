@@ -62,7 +62,7 @@ def parse_axis(axis_str):
     }
     return mapping.get(axis_str.lower().strip(), [0, 0, 1])
 
-def add_pouches(lattice_path, output_path, magnets, default_axis='+z', wall=1.0, clearance=0.1, skin=0.0, surface_path=None):
+def add_pouches(lattice_path, output_path, magnets, default_axis='+z', wall=1.0, clearance=0.1, skin=0.0, surface_path=None, solid_top_mm=0.0):
     print(f"[Stage 2] Loading lattice mesh from: {lattice_path}")
     lattice = trimesh.load(lattice_path)
     
@@ -106,6 +106,17 @@ def add_pouches(lattice_path, output_path, magnets, default_axis='+z', wall=1.0,
                 print("          Fusing solid outer shell with lattice structure...")
                 current_mesh = current_mesh.union(shell, engine='manifold', check_volume=False)
                 print(f"          Lattice + Skin complete ({len(current_mesh.vertices)} verts, {len(current_mesh.faces)} faces)")
+
+                if solid_top_mm > 0.0:
+                    zmax = m_outer.bounds[1][2]
+                    z_cut = zmax - float(solid_top_mm)
+                    print(f"[Stage 2] Filling top {solid_top_mm}mm (Z >= {z_cut:.2f}mm) solid without lattice...")
+                    top_box = trimesh.creation.box(extents=[200.0, 200.0, float(solid_top_mm) + 20.0])
+                    top_box.apply_translation([0.0, 0.0, z_cut + (float(solid_top_mm) + 20.0) / 2.0])
+                    top_solid = m_outer.intersection(top_box, engine='manifold', check_volume=False)
+                    current_mesh = current_mesh.difference(top_box, engine='manifold', check_volume=False)
+                    current_mesh = current_mesh.union(top_solid, engine='manifold', check_volume=False)
+                    print(f"          Solid top complete ({len(current_mesh.vertices)} verts, {len(current_mesh.faces)} faces)")
             except Exception as e:
                 print(f"          [Warning] Could not generate outer skin ({e}). Proceeding with lattice only.")
         else:
@@ -155,6 +166,7 @@ def main():
     parser.add_argument("--surface", default=None, help="Path to original CAD surface mesh for skin generation")
     parser.add_argument("--no_pouch", action="store_true", help="Only generate skinned lattice without adding pouch")
     parser.add_argument("--clearance", type=float, default=0.1, help="Radial clearance in mm (default: 0.1)")
+    parser.add_argument("--solid_top_mm", type=float, default=0.0, help="Fill top N mm of model solid without lattice (default: 0.0)")
     parser.add_argument("--magnet", action="append", nargs=5, type=float, metavar=('DIAM', 'THICK', 'X', 'Y', 'Z'),
                         help="Magnet spec: diam thick x y z (can specify multiple)")
     args = parser.parse_args()
@@ -199,7 +211,7 @@ def main():
             [args.diam, args.depth, center_pos, axis_vec]
         ]
 
-    add_pouches(input_path, output_path, magnets, default_axis=args.axis, wall=args.wall, clearance=args.clearance, skin=args.skin, surface_path=args.surface)
+    add_pouches(input_path, output_path, magnets, default_axis=args.axis, wall=args.wall, clearance=args.clearance, skin=args.skin, surface_path=args.surface, solid_top_mm=args.solid_top_mm)
 
 if __name__ == '__main__':
     main()
