@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--scale", type=float, default=1000.0, help="Scale factor (1000 for meters to mm)")
     parser.add_argument("--cell_size", type=float, default=4.0, help="Microstructure cell size in mm (default: 4.0)")
     parser.add_argument("--strut_scale", type=float, default=1.5, help="Multiplier to scale strut/beam thickness (default: 1.5, try 1.5-2.0 for thicker struts)")
+    parser.add_argument("--strut_mm", type=float, default=None, help="Override strut thickness to fixed value in mm (e.g. 0.4)")
     parser.add_argument("--resolution", type=int, default=50, help="Grid marching cubes resolution (default: 50)")
     parser.add_argument("--output", default=None, help="Output OBJ path")
     args = parser.parse_args()
@@ -129,8 +130,13 @@ def main():
         for j in range(corner0[1], corner1[1] + 1):
             for k in range(corner0[2], corner1[2] + 1):
                 geo_params = list(mat2geo.evaluate(nu, young(i, j, k)))
-                # Scale strut thickness (parameters 6, 7, 8 in pattern0646 wire definition)
-                if args.strut_scale != 1.0:
+                # Scale or set fixed strut thickness (parameters 6, 7, 8 in pattern0646 wire definition)
+                if args.strut_mm is not None:
+                    fixed_norm = min(0.35, args.strut_mm / cell_size)
+                    geo_params[6] = fixed_norm
+                    geo_params[7] = fixed_norm
+                    geo_params[8] = fixed_norm
+                elif args.strut_scale != 1.0:
                     geo_params[6] = min(0.35, geo_params[6] * args.strut_scale)
                     geo_params[7] = min(0.35, geo_params[7] * args.strut_scale)
                     geo_params[8] = min(0.35, geo_params[8] * args.strut_scale)
@@ -161,7 +167,12 @@ def main():
         print("Please compile first by running: ./fast_build.sh")
         sys.exit(1)
 
-    strut_suffix = f"_strut{args.strut_scale:.1f}x" if args.strut_scale != 1.0 else ""
+    if args.strut_mm is not None:
+        strut_suffix = f"_strut{args.strut_mm}mm"
+    elif args.strut_scale != 1.0:
+        strut_suffix = f"_strut{args.strut_scale:.1f}x"
+    else:
+        strut_suffix = ""
     out_obj = args.output or os.path.join(out_dir, f"{base_name}_eflesh_lattice_{cell_size}mm{strut_suffix}.obj")
     cmd = f'"{cut_cells_cli}" -p "{data_json_path}" --surface "{surface_path}" --gridSize {cell_size} -o "{out_obj}" -r {args.resolution}'
     print(f"[4/4] Executing cut_cells_cli:\n      {cmd}")
